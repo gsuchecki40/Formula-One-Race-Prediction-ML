@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Simple wrapper so you can run `./playwright ...` from the repo root
+DIR="$(cd "$(dirname "$0")" && pwd)"
+"$DIR/.venv/bin/playwright" "$@"

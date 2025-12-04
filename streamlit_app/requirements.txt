@@ -1,0 +1,8 @@
+streamlit
+pandas
+numpy
+beautifulsoup4
+playwright-python
+joblib
+xgboost
+scikit-learn
