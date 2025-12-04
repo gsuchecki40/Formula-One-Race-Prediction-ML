@@ -2,14 +2,29 @@ import re
 import pandas as pd
 from bs4 import BeautifulSoup
 from playwright.sync_api import Playwright, sync_playwright, expect
+import subprocess, time, sys, traceback
+from datetime import datetime
+from pathlib import Path
 
-import os, subprocess
-os.system("playwright install --with-deps")
+# Avoid importing/installing at module import time in hosted environments.
+# The function will attempt to self-heal at runtime if browsers are missing.
 
 def _scrape_with_playwright(headless: bool = True) -> pd.DataFrame:
     """Internal scraper that returns a DataFrame of the qualifying table."""
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=headless)
+        try:
+            browser = playwright.chromium.launch(headless=headless)
+        except Exception as e:
+            msg = str(e)
+            if 'Executable' in msg or 'playwright install' in msg or 'download' in msg:
+                try:
+                    subprocess.check_call([sys.executable, '-m', 'playwright', 'install', 'chromium'])
+                    time.sleep(1)
+                    browser = playwright.chromium.launch(headless=headless)
+                except Exception as ie:
+                    raise RuntimeError(f"Playwright browser install+launch failed: {ie}")
+            else:
+                raise
         context = browser.new_context()
         page = context.new_page()
         page.goto("https://www.formula1.com/")
@@ -50,13 +65,42 @@ def scrape_grid(headless: bool = True) -> pd.DataFrame:
 
     Keeps the front-end simple: the UI imports `scrape_grid` and uses its returned DataFrame.
     """
-    df = _scrape_with_playwright(headless=headless)
-    # also write a local CSV for convenience (app expects `qualifying_results_Vegas.csv` in some places)
+    # Keep debug artifacts beside the app for easier diagnosis in deployments
+    debug_dir = Path(__file__).resolve().parents[0] / 'scrape_debug'
     try:
-        df.to_csv("qualifying_results_Vegas.csv", index=False)
+        debug_dir.mkdir(parents=True, exist_ok=True)
     except Exception:
         pass
-    return df
+
+    def _write_debug(df_or_none, source, exc=None):
+        ts = datetime.utcnow().strftime('%Y%m%dT%H%M%SZ')
+        try:
+            meta_path = debug_dir / f'meta_{ts}.txt'
+            with open(meta_path, 'w') as f:
+                f.write(f"source={source}\nrows={int(df_or_none.shape[0]) if df_or_none is not None else 0}\n")
+                if exc:
+                    f.write('\nEXCEPTION:\n')
+                    f.write(''.join(traceback.format_exception(None, exc, exc.__traceback__)))
+            if df_or_none is not None:
+                df_path = debug_dir / f'df_{source}_{ts}.csv'
+                try:
+                    df_or_none.to_csv(df_path, index=False)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    try:
+        df = _scrape_with_playwright(headless=headless)
+        _write_debug(df, 'playwright')
+        try:
+            df.to_csv('qualifying_results_Vegas.csv', index=False)
+        except Exception:
+            pass
+        return df
+    except Exception as e:
+        _write_debug(None, 'playwright_error', exc=e)
+        raise
 
 
 if __name__ == '__main__':
