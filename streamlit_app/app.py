@@ -146,6 +146,36 @@ ARTIFACTS = PROJECT_ROOT / "artifacts"
 GRID_FILE = PROJECT_ROOT / "qualifying_results_Vegas.csv"
 TEMP_INPUT = PROJECT_ROOT / "streamlit_input.csv"
 
+
+def _show_latest_debug_panel():
+    """Sidebar panel showing the latest scrape_debug meta and CSV sample (if present)."""
+    dbg_dir = ROOT / 'scrape_debug'
+    try:
+        if dbg_dir.exists():
+            metas = sorted(dbg_dir.glob('meta_*.txt'))
+            if metas:
+                latest = metas[-1]
+                with st.sidebar.expander('Latest Scrape Debug', expanded=False):
+                    try:
+                        text = latest.read_text()
+                        st.code(text)
+                    except Exception as e:
+                        st.write(f'Failed to read debug meta: {e}')
+
+                    # attempt to show a small sample of the debug CSV if it exists
+                    df_name = latest.name.replace('meta_', 'df_').replace('.txt', '.csv')
+                    df_path = dbg_dir / df_name
+                    if df_path.exists():
+                        try:
+                            df_sample = pd.read_csv(df_path)
+                            st.write('Sample of debug CSV (first 5 rows):')
+                            st.dataframe(df_sample.head(5))
+                        except Exception as e:
+                            st.write(f'Failed to read debug CSV: {e}')
+    except Exception:
+        pass
+
+
 # --------------------------------------------------
 # SCRAPER
 # --------------------------------------------------
@@ -165,6 +195,9 @@ def _get_scrape_fn():
 # --------------------------------------------------
 st.sidebar.title("🏁 F1 Predictor")
 st.sidebar.markdown("## Race Weekend: 🇺🇸")
+
+# Show latest debug info in sidebar (helps on deployed hosts)
+_show_latest_debug_panel()
 
 PAGES = {
     "Load Grid": "grid",
