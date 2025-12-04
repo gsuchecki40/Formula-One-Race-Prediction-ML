@@ -192,13 +192,53 @@ if PAGES[choice] == "grid":
                     df = scraper(headless=headless) if scraper else None
 
                 if df is not None:
+                    # apply name cleanup
                     df["Driver"] = df["Driver"].apply(clean_driver_name)
 
-                    # *** SAVE THE GRID — THIS IS THE PART THAT WAS MISSING ***
-                    df.to_csv(GRID_FILE, index=False)
+                    # show scrape debug meta if available
+                    dbg_dir = ROOT / 'scrape_debug'
+                    try:
+                        latest_meta = sorted(dbg_dir.glob('meta_*.txt'))[-1]
+                        with open(latest_meta, 'r') as f:
+                            meta_text = f.read()
+                        st.info('Scrape debug (latest):')
+                        st.code(meta_text)
+                    except Exception:
+                        pass
 
-                    st.success("Scraping complete.")
-                    st.dataframe(df)
+                    def _is_synthetic_df(d):
+                        try:
+                            names = d['Driver'].astype(str).head(5).tolist()
+                            return all(re.match(r"^Driver\s+\d+$", n.strip()) for n in names)
+                        except Exception:
+                            return False
+
+                    synthetic = _is_synthetic_df(df)
+
+                    if synthetic:
+                        if GRID_FILE.exists():
+                            try:
+                                existing = pd.read_csv(GRID_FILE)
+                                if not _is_synthetic_df(existing):
+                                    st.warning('Scraper returned a synthetic placeholder grid. Keeping existing local grid file.')
+                                    st.info(f'Existing grid loaded from: {GRID_FILE}')
+                                    st.dataframe(existing)
+                                else:
+                                    st.warning('Scraper returned a synthetic grid and no valid local grid exists. Showing synthetic result.')
+                                    st.dataframe(df)
+                            except Exception:
+                                st.warning('Scraper returned a synthetic grid and existing grid could not be read.')
+                                st.dataframe(df)
+                        else:
+                            st.warning('Scraper returned a synthetic placeholder grid and no local grid exists.')
+                            st.dataframe(df)
+                    else:
+                        try:
+                            df.to_csv(GRID_FILE, index=False)
+                            st.success(f'Qualifying scraped successfully and saved to {GRID_FILE}.')
+                        except Exception as e:
+                            st.error(f'Qualifying scraped but failed to save CSV: {e}')
+                        st.dataframe(df)
 
             except Exception as e:
                 st.error(f"Scraper failed: {e}")
